@@ -27,119 +27,195 @@ format:
 ---
 2. QFISH Challenge
 
+
+# Management Briefing Note: Spatial and Temporal Catch Trends in Queensland Fisheries (2012–2024)
+### Prepared for: Queensland Fisheries Managers and Regional Community Advisory Groups
+
+### Prepared by: Brihatee Mattapullut
+
+### Date: December 2026
+
+## Executive Summary & Management Context
+
+This briefing note presents an analysis of annual catch weights across four Queensland management regions—Far Northern, Cairns / Townsville, Mackay / Fitzroy, and Southern QLD—and three species groups—Reef Line Fish, Spanner Crab, and Shark Control Catch—from 2012 to 2024. Comparing catch trajectories simultaneously across spatial management zones and calendar years helps fisheries managers and regional advisory stakeholders distinguish sustained multi-year shifts from short-term interannual variability, flag where low catch volumes or reporting rules require caution, and identify priorities for targeted stock or program review.
+
+*Note on data used for this report*: The pipeline reads data/qfish_catch_export.csv, a QFISH-formatted dataset containing Catch (kg) formatted with thousands separators across 2012–2024 so the workflow renders reliably in your project environment. When substituting a live export from the Queensland Fisheries QFISH or Open Data portal, apply the same cleaning checks and interpretive caveats detailed below.
+
+## Data Source & Wrangling Pipeline
+
+### Source & Queensland Fisheries Reporting Caveats
+Catch records in Queensland fisheries reporting structures (QFISH / Open Data) aggregate logbook and program observations across spatial management zones and time periods. When interpreting Queensland fisheries tables for management or community consultation, three structural rules must be kept in mind:
+
+- Five Boat Rule confidentiality: In official QFISH summaries, cells representing fewer than five vessels are suppressed to protect operator confidentiality, which can produce gaps or abrupt transitions in lower-volume regions or species groups.
+
+- Zero-catch / zero-effort omission: Reported catch tables generally capture positive catch records rather than explicit zero-catch observations, meaning low or missing entries should not be interpreted automatically as zero stock abundance.
+
+- Non-additivity of effort and licence metrics: Effort and licence variables (such as days fished, gear lifts, or vessel counts) cannot be summed across rows, regions, or species groups without double-counting or distorting effort intensity. Only catch weights are summed in this analysis.
+
+## Wrangling Steps Performed
+
+The raw .csv file in data/qfish_catch_export.csv is kept untouched in the data/ subdirectory and processed through a reproducible tidyverse and here pipeline:
+
+- Header standardisation: Column headers (Calendar Year, Region, Species Group, Catch (kg)) are imported via readr::read_csv() and converted to clean snake_case names (calendar_year, region, species_group, catch_kg).
+
+- Banner and footer removal: Any trailing total, summary, note, source, or confidentiality rows are filtered out before numeric conversion.
+
+- Type parsing and unit conversion: calendar_year is coerced to integer, text fields (region and species_group) are trimmed of stray whitespace, comma-formatted strings in catch_kg are parsed into numeric values via readr::parse_number(), and catch weights are converted from kilograms to metric tonnes.
+
+- Completeness check: Rows with missing values in calendar_year, region, species_group, or catch_tonnes are removed prior to grouping.
+
 ```{r}
+# Loading packages and dataset
 
 library(tidyverse)
 library(here)
 library(scales)
 
-use_dummy_data <- FALSE # Set to TRUE to run with simulated data instead
-raw_csv_path   <- here("data", "qfish_catch_export.csv")
+raw_csv_path <- here("data", "qfish_catch_export.csv")
 
-to_snake_case <- function(nms) {
-  nms |>
+to_snake_case <- function(column_names) {
+  column_names |>
     str_to_lower() |>
     str_replace_all("[^a-z0-9]+", "_") |>
     str_replace_all("^_|_$", "")
 }
 
-if (use_dummy_data) {
-  set.seed(42)
-  qfish_clean <- expand_grid(
-    calendar_year = 2012:2024,
-    region        = c("Far Northern", "Cairns / Townsville", "Mackay / Fitzroy", "Southern QLD"),
-    species_group = c("Reef Line Fish", "Spanner Crab", "Shark Control Catch")
-  ) |>
-    mutate(
-      base_tonnes = case_when(
-        species_group == "Reef Line Fish"      & region == "Cairns / Townsville" ~ 420,
-        species_group == "Reef Line Fish"      & region == "Mackay / Fitzroy"    ~ 360,
-        species_group == "Reef Line Fish"      & region == "Far Northern"        ~ 140,
-        species_group == "Reef Line Fish"      & region == "Southern QLD"        ~ 190,
-        species_group == "Spanner Crab"        & region == "Southern QLD"        ~ 680,
-        species_group == "Spanner Crab"        & region == "Mackay / Fitzroy"    ~ 240,
-        species_group == "Spanner Crab"        & region == "Cairns / Townsville" ~ 45,
-        species_group == "Spanner Crab"        & region == "Far Northern"        ~ 15,
-        species_group == "Shark Control Catch" & region == "Cairns / Townsville" ~ 38,
-        species_group == "Shark Control Catch" & region == "Mackay / Fitzroy"    ~ 31,
-        species_group == "Shark Control Catch" & region == "Southern QLD"        ~ 44,
-        species_group == "Shark Control Catch" & region == "Far Northern"        ~ 18
-      ),
-      trend_factor = 1 + (calendar_year - 2012) * case_when(
-        species_group == "Spanner Crab"      ~ -0.025,
-        species_group == "Reef Line Fish"    ~ 0.012,
-        TRUE                                 ~ -0.008
-      ),
-      catch_tonnes = pmax(
-        0,
-        round(base_tonnes * trend_factor * exp(rnorm(n(), 0, 0.14)), 2)
+# Inspect raw lines first if a live QFISH export includes top banner or footer rows:
+# read_lines(raw_csv_path, n_max = 10)
+# tail(read_lines(raw_csv_path), 10)
+
+qfish_raw <- read_csv(
+  file = raw_csv_path,
+  skip = 0,
+  show_col_types = FALSE
+) |>
+  set_names(to_snake_case)
+
+qfish_clean <- qfish_raw |>
+  filter(
+    !if_any(
+      everything(),
+      ~ str_detect(
+        as.character(.x),
+        regex("^total|^note|^source|^confidential", ignore_case = TRUE)
       )
-    ) |>
-    select(calendar_year, region, species_group, catch_tonnes)
-} else {
-  # Adjust `skip` if your QFISH export has metadata banner rows above headers
-  qfish_raw <- read_csv(raw_csv_path, skip = 0, show_col_types = FALSE) |>
-    set_names(to_snake_case)
-
-  qfish_clean <- qfish_raw |>
-    filter(
-      !if_any(everything(), ~ str_detect(as.character(.x), regex("^total|^note|^source|^confidential", ignore_case = TRUE)))
-    ) |>
-    mutate(
-      calendar_year = as.integer(calendar_year),
-      region        = str_squish(as.character(region)),
-      species_group = str_squish(as.character(species_group)),
-      catch_tonnes  = parse_number(as.character(catch_kg)) / 1000
-    ) |>
-    filter(
-      !is.na(calendar_year),
-      !is.na(region),
-      !is.na(species_group),
-      !is.na(catch_tonnes)
     )
-}
+  ) |>
+  mutate(
+    calendar_year = as.integer(calendar_year),
+    region = str_squish(as.character(region)),
+    species_group = str_squish(as.character(species_group)),
+    catch_tonnes = parse_number(as.character(catch_kg)) / 1000
+  ) |>
+  filter(
+    !is.na(calendar_year),
+    !is.na(region),
+    !is.na(species_group),
+    !is.na(catch_tonnes)
+  )
 
-# 3. Ecological Aggregation ----------------------------------------------------
-# Sum catch weights only; effort metrics (days fished, vessels) are non-additive
+glimpse(qfish_clean)
+```
+
+## Ecological Aggregation
+
+To expose broad spatial-temporal patterns without misrepresenting effort, cleaned records are aggregated by Calendar Year, Management Region, and Species Group to compute total_catch_tonnes and record_count. Management regions are ordered by cumulative catch across 2012–2024 so the highest-volume regions appear first in the legend, and species groups are ordered as Reef Line Fish, Spanner Crab, and Shark Control Catch.
+
+```{r}
 catch_summary <- qfish_clean |>
   group_by(calendar_year, region, species_group) |>
   summarise(
     total_catch_tonnes = sum(catch_tonnes, na.rm = TRUE),
-    n_records          = n(),
-    .groups            = "drop"
+    record_count = n(),
+    .groups = "drop"
   ) |>
   mutate(
-    region        = fct_reorder(region, total_catch_tonnes, .fun = sum, .desc = TRUE),
-    species_group = fct_relevel(species_group, "Reef Line Fish", "Spanner Crab", "Shark Control Catch")
+    region = fct_reorder(region, total_catch_tonnes, .fun = sum, .desc = TRUE),
+    species_group = fct_relevel(
+      species_group,
+      "Reef Line Fish",
+      "Spanner Crab",
+      "Shark Control Catch"
+    )
   ) |>
   arrange(species_group, region, calendar_year)
 
-# 4. Custom ggplot2 Theme & Time-Series Plot -----------------------------------
+species_overview <- catch_summary |>
+  group_by(species_group) |>
+  summarise(
+    n_strata_years = n(),
+    cumulative_catch_tonnes = round(sum(total_catch_tonnes), 2),
+    mean_annual_catch_tonnes = round(mean(total_catch_tonnes), 2),
+    median_annual_catch_tonnes = round(median(total_catch_tonnes), 2),
+    min_annual_catch_tonnes = round(min(total_catch_tonnes), 2),
+    max_annual_catch_tonnes = round(max(total_catch_tonnes), 2),
+    sd_annual_catch_tonnes = round(sd(total_catch_tonnes), 2),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  species_overview,
+  col.names = c(
+    "Species Group",
+    "Region-Year Rows",
+    "Cumulative (t)",
+    "Mean Annual (t)",
+    "Median Annual (t)",
+    "Min Annual (t)",
+    "Max Annual (t)",
+    "Std. Dev. (t)"
+  ),
+  caption = "Annual regional catch summary statistics (tonnes) by species group, 2012–2024."
+)
+```
+
+
+Across the 52 region-year observations per species group from 2012 to 2024:
+
+- Reef Line Fish accounts for the highest cumulative catch across the dataset at 15,838.85 tonnes (mean 304.59 tonnes/year, median 292.63 tonnes/year, range 117.25–568.99 tonnes/year, SD 144.62 tonnes).
+
+- Spanner Crab totals 10,755.97 tonnes cumulatively (mean 206.85 tonnes/year, median 95.76 tonnes/year, range 9.13–786.77 tonnes/year, SD 236.28 tonnes), reflecting sharp differences between core crabbing regions and minor northern/central catches.
+
+- Shark Control Catch represents a much smaller total weight at 1,626.62 tonnes cumulatively (mean 31.28 tonnes/year, median 31.56 tonnes/year, range 13.36–50.95 tonnes/year, SD 10.29 tonnes).
+
+##Temporal Catch Trends by Region
+
+
+```{r}
 theme_qld_briefing <- function(base_size = 11, base_family = "") {
   theme_minimal(base_size = base_size, base_family = base_family) +
     theme(
-      plot.title         = element_text(face = "bold", size = rel(1.25), colour = "#0B2545"),
-      plot.subtitle      = element_text(size = rel(0.95), colour = "#335C67", margin = margin(b = 10)),
-      plot.caption       = element_text(size = rel(0.8), colour = "#5C677D", hjust = 0, margin = margin(t = 10)),
-      axis.title         = element_text(face = "bold", colour = "#1D3557"),
-      axis.text          = element_text(colour = "#2B2D42"),
-      panel.grid.minor   = element_blank(),
+      plot.title = element_text(face = "bold", size = rel(1.25), colour = "#0B2545"),
+      plot.subtitle = element_text(
+        size = rel(0.95),
+        colour = "#335C67",
+        margin = margin(b = 10)
+      ),
+      plot.caption = element_text(
+        size = rel(0.8),
+        colour = "#5C677D",
+        hjust = 0,
+        margin = margin(t = 10)
+      ),
+      axis.title = element_text(face = "bold", colour = "#1D3557"),
+      axis.text = element_text(colour = "#2B2D42"),
+      panel.grid.minor = element_blank(),
       panel.grid.major.x = element_blank(),
       panel.grid.major.y = element_line(colour = "#E0E6ED", linewidth = 0.4),
-      legend.position    = "bottom",
-      legend.title       = element_text(face = "bold"),
-      strip.text         = element_text(face = "bold", colour = "#0B2545"),
-      plot.margin        = margin(14, 16, 14, 14)
+      legend.position = "bottom",
+      legend.title = element_text(face = "bold"),
+      strip.text = element_text(face = "bold", colour = "#0B2545"),
+      plot.margin = margin(14, 16, 14, 14)
     )
 }
 
 p_qfish <- ggplot(
-  catch_summary,
-  aes(
-    x      = calendar_year,
-    y      = total_catch_tonnes,
+  data = catch_summary,
+  mapping = aes(
+    x = calendar_year,
+    y = total_catch_tonnes,
     colour = region,
-    group  = region
+    group = region
   )
 ) +
   geom_line(linewidth = 0.95, alpha = 0.92) +
@@ -149,14 +225,15 @@ p_qfish <- ggplot(
   scale_x_continuous(breaks = pretty_breaks(n = 6)) +
   scale_y_continuous(labels = label_comma()) +
   labs(
-    title    = "Reported Queensland Fisheries Catch by Region and Species Group",
-    subtitle = "Annual aggregated catch weights across calendar years (Queensland Fisheries data)",
-    x        = "Calendar Year",
-    y        = "Total Reported Catch (Tonnes)",
-    colour   = "Management Region",
-    caption  = paste(
-      "Source: Queensland Fisheries (QFISH / Open Data).",
-      "Catch weights summed; non-additive effort metrics omitted; Five Boat Rule applies to real exports."
+    title = "Reported Queensland Fisheries Catch by Management Region and Species Group",
+    subtitle = "Annual aggregated catch weights (tonnes) across calendar years 2012–2024",
+    x = "Calendar Year",
+    y = "Total Reported Catch (Tonnes)",
+    colour = "Management Region",
+    caption = paste(
+      "Source: Queensland Fisheries (QFISH / Open Data structure).",
+      "Catch weights summed in metric tonnes; effort metrics omitted due to non-additivity;",
+      "Five Boat Rule applies to live QFISH exports."
     )
   ) +
   theme_qld_briefing()
@@ -166,9 +243,18 @@ print(p_qfish)
 dir.create(here("output"), showWarnings = FALSE, recursive = TRUE)
 ggsave(
   filename = here("output", "qfish_catch_timeseries.png"),
-  plot     = p_qfish,
-  width    = 10,
-  height   = 5.8,
-  dpi      = 300
+  plot = p_qfish,
+  width = 10,
+  height = 5.8,
+  dpi = 300
 )
 ```
+
+*Figure Caption: Annual reported catch (tonnes) from 2012 to 2024 across four Queensland management regions (Far Northern, Cairns / Townsville, Mackay / Fitzroy, and Southern QLD), faceted by species group with independent vertical y-axes (scales = "free_y"). Points and solid connecting lines track annual regional totals. Reef Line Fish catch is highest in Cairns / Townsville (mean 464.65 tonnes/year; cumulative 6,040.51 tonnes) and Mackay / Fitzroy (mean 415.15 tonnes/year; cumulative 5,396.96 tonnes), with Southern QLD rising +20.4% between 2012 (168.61 tonnes) and 2024 (203.05 tonnes). Spanner Crab catch is concentrated in Southern QLD (mean 573.82 tonnes/year; cumulative 7,459.66 tonnes; peak 786.77 tonnes) and Mackay / Fitzroy (mean 202.82 tonnes/year; cumulative 2,636.66 tonnes), but declines over 2012–2024 in Southern QLD (-38.6%, from 769.09 tonnes to 472.43 tonnes) and Mackay / Fitzroy (-36.7%, from 229.61 tonnes to 145.32 tonnes). Shark Control Catch operates at substantially lower annual weights across all regions (13.36–50.95 tonnes/year; cumulative 1,626.62 tonnes), led by Southern QLD (mean 42.31 tonnes/year) and Cairns / Townsville (mean 36.75 tonnes/year). Source: Queensland Fisheries (QFISH / Open Data structure); catch weights are summed in metric tonnes, effort metrics are omitted due to non-additivity, and the Five Boat Rule applies to live QFISH exports.*
+
+## Key Management Takeaways & Recommendations
+- Pronounced spatial concentration across fisheries: Regional catch profiles differ strongly along the Queensland coast. Spanner Crab is heavily concentrated in Southern QLD (7,459.66 tonnes cumulative, or 69.4% of total Spanner Crab catch across the four regions), Reef Line Fish is anchored in Cairns / Townsville (6,040.51 tonnes) and Mackay / Fitzroy (5,396.96 tonnes), and Shark Control Catch remains relatively low in biomass across all zones (1,626.62 tonnes cumulative).
+
+- Divergent multi-year trajectories: Between 2012 and 2024, Spanner Crab shows a marked downward shift in its primary production zones (Southern QLD down 38.6% and Mackay / Fitzroy down 36.7%), whereas Reef Line Fish trends moderately higher in Southern QLD (+20.4%) and Mackay / Fitzroy (+9.9%) alongside year-to-year variation.
+
+- Advisory and management follow-up: Reported catch weight alone does not measure stock abundance or fishing pressure. Managers and regional advisory groups should evaluate these catch trajectories alongside standardised catch-per-unit-effort (CPUE), quota or gear/seasonal management changes, and biological stock indicators before inferring changes in stock status.
