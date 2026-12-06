@@ -123,12 +123,6 @@ ggplot(fig1_boxes, aes(x = species, fill = condition)) +
     strip.text = element_text(face = "bold", hjust = 0)
   )
 
-ggsave(
-  filename = "outputs/fig1_reconstructed.png",
-  width = 8,
-  height = 5,
-  units = "in",
-  dpi = 300
-)
+
 ```
 
