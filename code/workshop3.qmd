@@ -1,0 +1,134 @@
+---
+title: "Workshop 3"
+author: "Brihatee Mattapullut"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+
+# Output Config
+format: 
+  # HTML Output
+  html:
+    theme: cosmo          # Modern Bootstrap theme with clean typography
+    highlight-style: a11y # High-contrast syntax highlighting for code
+    toc: true             # Includes a Table of Contents
+    toc-depth: 3          # Captures down to sub-subsections (e.g., 3.1.1)
+    toc-location: left    # Pins TOC to left sidebar so it doesn't block main page
+    toc-title: "Contents" # Custom title for the TOC sidebar
+    number-sections: true # Numbers sections automatically (e.g., 1, 1.1, 2)
+    code-fold: true       # Collapses code blocks by default under a dropdown
+    code-summary: "Show code" # Label text on collapsed code blocks
+    code-tools: true      # Adds global code menu (Show/Hide All Code) at top right
+    code-copy: true       # Adds a one-click copy button to code blocks
+    embed-resources: true # Bundles images/CSS into a single stand-alone HTML file
+    df-print: paged       # Formats data frames into interactive paged tables
+    fig-height: 5         # Default plot height in inches
+    fig-width: 8          # Default plot width in inches
+    #fig-responsive: true # Scales figures smoothly across screen sizes
+    smooth-scroll: true   # Enables smooth scrolling when clicking TOC links
+---
+
+## 1. Plot deconstruction
+
+```{r}
+library(tidyverse)
+library(viridis)
+
+# 1. Digitised boxplot summary values (ymin = lower whisker, lower = Q1,
+#    middle = median, upper = Q3, ymax = upper whisker) from Figure 1 (T6)
+fig1_boxes <- tribble(
+  ~panel, ~metric_label,                        ~species,       ~condition, ~ymin,  ~lower, ~middle, ~upper, ~ymax,
+  "A",    "Protein\n(mg mg⁻¹ AFDW)",           "P. clavata",   "Control",  131.2,  162.5,  240.6,   243.8,  275.0,
+  "A",    "Protein\n(mg mg⁻¹ AFDW)",           "P. clavata",   "Stress",   109.4,  118.8,  168.8,   196.9,  240.6,
+  "A",    "Protein\n(mg mg⁻¹ AFDW)",           "E. cavolini",  "Control",  125.0,  137.5,  159.4,   171.9,  181.2,
+  "A",    "Protein\n(mg mg⁻¹ AFDW)",           "E. cavolini",  "Stress",    96.9,  103.1,  118.8,   131.2,  153.1,
+
+  "B",    "Lipid\n(mg mg⁻¹ AFDW)",             "P. clavata",   "Control",    1.10,   1.45,   1.72,    1.92,   2.45,
+  "B",    "Lipid\n(mg mg⁻¹ AFDW)",             "P. clavata",   "Stress",     0.55,   0.62,   0.85,    0.98,   1.22,
+  "B",    "Lipid\n(mg mg⁻¹ AFDW)",             "E. cavolini",  "Control",    1.08,   1.30,   1.38,    1.55,   1.75,
+  "B",    "Lipid\n(mg mg⁻¹ AFDW)",             "E. cavolini",  "Stress",     0.85,   0.92,   0.98,    1.05,   1.22,
+
+  "C",    "Carbohydrate\n(µg mg⁻¹ AFDW)",      "P. clavata",   "Control",  132.0,  168.0,  179.0,   232.0,  249.0,
+  "C",    "Carbohydrate\n(µg mg⁻¹ AFDW)",      "P. clavata",   "Stress",    46.0,   60.0,   71.0,    91.0,  121.0,
+  "C",    "Carbohydrate\n(µg mg⁻¹ AFDW)",      "E. cavolini",  "Control",    12.0,   68.0,  114.0,   139.0,  191.0,
+  "C",    "Carbohydrate\n(µg mg⁻¹ AFDW)",      "E. cavolini",  "Stress",    28.0,   41.0,   45.0,    61.0,   76.0,
+
+  "D",    "Lactate\n(nmol mg⁻¹ AFDW; caption)", "P. clavata",   "Control",   10.8,   11.0,   11.8,    12.8,   15.0,
+  "D",    "Lactate\n(nmol mg⁻¹ AFDW; caption)", "P. clavata",   "Stress",     7.2,    9.3,   10.0,    11.0,   11.0
+) |>
+  mutate(
+    panel = factor(panel, levels = c("A", "B", "C", "D")),
+    metric_label = fct_inorder(metric_label),
+    species = factor(species, levels = c("P. clavata", "E. cavolini")),
+    condition = factor(condition, levels = c("Control", "Stress"))
+  )
+
+# 2. Digitised outlier points shown in Figure 1
+fig1_outliers <- tribble(
+  ~panel, ~metric_label,                        ~species,       ~condition, ~y_out,
+  "A",    "Protein\n(mg mg⁻¹ AFDW)",           "P. clavata",   "Stress",   443.8,
+  "A",    "Protein\n(mg mg⁻¹ AFDW)",           "E. cavolini",  "Control",  225.0,
+
+  "B",    "Lipid\n(mg mg⁻¹ AFDW)",             "P. clavata",   "Control",    2.52,
+  "B",    "Lipid\n(mg mg⁻¹ AFDW)",             "E. cavolini",  "Control",    1.98,
+  "B",    "Lipid\n(mg mg⁻¹ AFDW)",             "E. cavolini",  "Control",    3.65,
+  "B",    "Lipid\n(mg mg⁻¹ AFDW)",             "E. cavolini",  "Stress",     2.05,
+
+  "D",    "Lactate\n(nmol mg⁻¹ AFDW; caption)", "P. clavata",   "Control",   18.1,
+  "D",    "Lactate\n(nmol mg⁻¹ AFDW; caption)", "P. clavata",   "Stress",    12.7,
+  "D",    "Lactate\n(nmol mg⁻¹ AFDW; caption)", "P. clavata",   "Stress",    16.9
+) |>
+  mutate(
+    panel = factor(panel, levels = c("A", "B", "C", "D")),
+    metric_label = fct_inorder(metric_label),
+    species = factor(species, levels = c("P. clavata", "E. cavolini")),
+    condition = factor(condition, levels = c("Control", "Stress"))
+  )
+
+# 3. Reconstructed multi-panel plot
+ggplot(fig1_boxes, aes(x = species, fill = condition)) +
+  geom_boxplot(
+    aes(
+      ymin = ymin,
+      lower = lower,
+      middle = middle,
+      upper = upper,
+      ymax = ymax
+    ),
+    stat = "identity",
+    position = position_dodge(width = 0.72),
+    width = 0.55,
+    alpha = 0.85,
+    colour = "grey20",
+    linewidth = 0.5
+  ) +
+  geom_point(
+    data = fig1_outliers,
+    aes(y = y_out),
+    position = position_dodge(width = 0.72),
+    shape = 21,
+    size = 2,
+    fill = "white",
+    colour = "grey15"
+  ) +
+  facet_wrap(~ metric_label, scales = "free_y", ncol = 2) +
+  scale_fill_viridis_d(option = "C", begin = 0.25, end = 0.78, name = "Treatment") +
+  scale_x_discrete(drop = FALSE) +
+  labs(
+    x = "Gorgonian Species",
+    y = "Concentration (Panel-Specific Units)"
+  ) +
+  theme_classic(base_size = 11) +
+  theme(
+    legend.position = "top",
+    strip.background = element_rect(fill = "grey95", colour = NA),
+    strip.text = element_text(face = "bold", hjust = 0)
+  )
+
+ggsave(
+  filename = "outputs/fig1_reconstructed.png",
+  width = 8,
+  height = 5,
+  units = "in",
+  dpi = 300
+)
+```
+
