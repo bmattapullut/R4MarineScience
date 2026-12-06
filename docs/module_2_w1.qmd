@@ -2,20 +2,28 @@
 title: "Module 2 Workshop 1"
 author: "Brihatee Mattapullut"
 date: "`r format(Sys.time(), '%d %B, %Y')`"
-output: 
- html_document:
-    code_folding: show
-    collapse: no
-    df_print: paged
-    fig_caption: yes
-    fig_height: 6
-    fig_width: 10
-    highlight: textmate
-    theme: spacelab
-    toc: yes
-    toc_float: yes
-editor_options: 
-  chunk_output_type: inline
+
+# Output Config
+format: 
+  # HTML Output
+  html:
+    theme: cosmo          # Modern Bootstrap theme with clean typography
+    highlight-style: a11y # High-contrast syntax highlighting for code
+    toc: true             # Includes a Table of Contents
+    toc-depth: 3          # Captures down to sub-subsections (e.g., 3.1.1)
+    toc-location: left    # Pins TOC to left sidebar so it doesn't block main page
+    toc-title: "Contents" # Custom title for the TOC sidebar
+    number-sections: true # Numbers sections automatically (e.g., 1, 1.1, 2)
+    code-fold: true       # Collapses code blocks by default under a dropdown
+    code-summary: "Show code" # Label text on collapsed code blocks
+    code-tools: true      # Adds global code menu (Show/Hide All Code) at top right
+    code-copy: true       # Adds a one-click copy button to code blocks
+    embed-resources: true # Bundles images/CSS into a single stand-alone HTML file
+    df-print: paged       # Formats data frames into interactive paged tables
+    fig-height: 5         # Default plot height in inches
+    fig-width: 8          # Default plot width in inches
+    #fig-responsive: true # Scales figures smoothly across screen sizes
+    smooth-scroll: true   # Enables smooth scrolling when clicking TOC links
 ---
 
 #Workshop 01. Foundations of Data Science - Wrangling and Plotting ####
@@ -339,21 +347,24 @@ mass_compare_plot
 ## 1.10 Saving, exporting and version milestones
 
 
-Create output directories if they do not exist:
+```{r}
+#Create output directories if they do not exist:
 if (!dir.exists("outputs/figures")) dir.create("outputs/figures") # folder for figs
 if (!dir.exists("outputs/tables")) dir.create("outputs/tables") # folder for tables
 if (!dir.exists("Rdata")) dir.create("Rdata") # folder for Rdata objects
 
-1. Exporting our collapsed summary table as a universal flat text file
+#1. Exporting our collapsed summary table as a universal flat text file
 #write_csv(biological_signal, "outputs/penguin_species_mass_summary.csv")
 
-2. Saving our cleaned morphological cohort table as a native R binary file
-saveRDS(clean_scientific_fields, "outputs/clean_penguin_morphology_cohort.rds")
+#2. Saving our cleaned morphological cohort table as a native R binary file
+#saveRDS(clean_scientific_fields, "outputs/clean_penguin_morphology_cohort.rds")
 
-ggsave("outputs/mass_compare_plot.png", 
+ggsave("outputs/mass_comparing_plot.png", 
        plot = mass_compare_plot, 
        width = 120, height = 120, 
        units = "mm", dpi = 300)
+```
+
 
 
 
