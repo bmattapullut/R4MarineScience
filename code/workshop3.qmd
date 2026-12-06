@@ -126,3 +126,152 @@ ggplot(fig1_boxes, aes(x = species, fill = condition)) +
 
 ```
 
+
+2. QFISH Challenge
+
+```{r}
+
+library(tidyverse)
+library(here)
+library(scales)
+
+use_dummy_data <- FALSE # Set to TRUE to run with simulated data instead
+raw_csv_path   <- here("data", "qfish_catch_export.csv")
+
+to_snake_case <- function(nms) {
+  nms |>
+    str_to_lower() |>
+    str_replace_all("[^a-z0-9]+", "_") |>
+    str_replace_all("^_|_$", "")
+}
+
+if (use_dummy_data) {
+  set.seed(42)
+  qfish_clean <- expand_grid(
+    calendar_year = 2012:2024,
+    region        = c("Far Northern", "Cairns / Townsville", "Mackay / Fitzroy", "Southern QLD"),
+    species_group = c("Reef Line Fish", "Spanner Crab", "Shark Control Catch")
+  ) |>
+    mutate(
+      base_tonnes = case_when(
+        species_group == "Reef Line Fish"      & region == "Cairns / Townsville" ~ 420,
+        species_group == "Reef Line Fish"      & region == "Mackay / Fitzroy"    ~ 360,
+        species_group == "Reef Line Fish"      & region == "Far Northern"        ~ 140,
+        species_group == "Reef Line Fish"      & region == "Southern QLD"        ~ 190,
+        species_group == "Spanner Crab"        & region == "Southern QLD"        ~ 680,
+        species_group == "Spanner Crab"        & region == "Mackay / Fitzroy"    ~ 240,
+        species_group == "Spanner Crab"        & region == "Cairns / Townsville" ~ 45,
+        species_group == "Spanner Crab"        & region == "Far Northern"        ~ 15,
+        species_group == "Shark Control Catch" & region == "Cairns / Townsville" ~ 38,
+        species_group == "Shark Control Catch" & region == "Mackay / Fitzroy"    ~ 31,
+        species_group == "Shark Control Catch" & region == "Southern QLD"        ~ 44,
+        species_group == "Shark Control Catch" & region == "Far Northern"        ~ 18
+      ),
+      trend_factor = 1 + (calendar_year - 2012) * case_when(
+        species_group == "Spanner Crab"      ~ -0.025,
+        species_group == "Reef Line Fish"    ~ 0.012,
+        TRUE                                 ~ -0.008
+      ),
+      catch_tonnes = pmax(
+        0,
+        round(base_tonnes * trend_factor * exp(rnorm(n(), 0, 0.14)), 2)
+      )
+    ) |>
+    select(calendar_year, region, species_group, catch_tonnes)
+} else {
+  # Adjust `skip` if your QFISH export has metadata banner rows above headers
+  qfish_raw <- read_csv(raw_csv_path, skip = 0, show_col_types = FALSE) |>
+    set_names(to_snake_case)
+
+  qfish_clean <- qfish_raw |>
+    filter(
+      !if_any(everything(), ~ str_detect(as.character(.x), regex("^total|^note|^source|^confidential", ignore_case = TRUE)))
+    ) |>
+    mutate(
+      calendar_year = as.integer(calendar_year),
+      region        = str_squish(as.character(region)),
+      species_group = str_squish(as.character(species_group)),
+      catch_tonnes  = parse_number(as.character(catch_kg)) / 1000
+    ) |>
+    filter(
+      !is.na(calendar_year),
+      !is.na(region),
+      !is.na(species_group),
+      !is.na(catch_tonnes)
+    )
+}
+
+# 3. Ecological Aggregation ----------------------------------------------------
+# Sum catch weights only; effort metrics (days fished, vessels) are non-additive
+catch_summary <- qfish_clean |>
+  group_by(calendar_year, region, species_group) |>
+  summarise(
+    total_catch_tonnes = sum(catch_tonnes, na.rm = TRUE),
+    n_records          = n(),
+    .groups            = "drop"
+  ) |>
+  mutate(
+    region        = fct_reorder(region, total_catch_tonnes, .fun = sum, .desc = TRUE),
+    species_group = fct_relevel(species_group, "Reef Line Fish", "Spanner Crab", "Shark Control Catch")
+  ) |>
+  arrange(species_group, region, calendar_year)
+
+# 4. Custom ggplot2 Theme & Time-Series Plot -----------------------------------
+theme_qld_briefing <- function(base_size = 11, base_family = "") {
+  theme_minimal(base_size = base_size, base_family = base_family) +
+    theme(
+      plot.title         = element_text(face = "bold", size = rel(1.25), colour = "#0B2545"),
+      plot.subtitle      = element_text(size = rel(0.95), colour = "#335C67", margin = margin(b = 10)),
+      plot.caption       = element_text(size = rel(0.8), colour = "#5C677D", hjust = 0, margin = margin(t = 10)),
+      axis.title         = element_text(face = "bold", colour = "#1D3557"),
+      axis.text          = element_text(colour = "#2B2D42"),
+      panel.grid.minor   = element_blank(),
+      panel.grid.major.x = element_blank(),
+      panel.grid.major.y = element_line(colour = "#E0E6ED", linewidth = 0.4),
+      legend.position    = "bottom",
+      legend.title       = element_text(face = "bold"),
+      strip.text         = element_text(face = "bold", colour = "#0B2545"),
+      plot.margin        = margin(14, 16, 14, 14)
+    )
+}
+
+p_qfish <- ggplot(
+  catch_summary,
+  aes(
+    x      = calendar_year,
+    y      = total_catch_tonnes,
+    colour = region,
+    group  = region
+  )
+) +
+  geom_line(linewidth = 0.95, alpha = 0.92) +
+  geom_point(size = 2.1, alpha = 0.92) +
+  facet_wrap(~ species_group, scales = "free_y") +
+  scale_colour_brewer(palette = "Set2") +
+  scale_x_continuous(breaks = pretty_breaks(n = 6)) +
+  scale_y_continuous(labels = label_comma()) +
+  labs(
+    title    = "Reported Queensland Fisheries Catch by Region and Species Group",
+    subtitle = "Annual aggregated catch weights across calendar years (Queensland Fisheries data)",
+    x        = "Calendar Year",
+    y        = "Total Reported Catch (Tonnes)",
+    colour   = "Management Region",
+    caption  = paste(
+      "Source: Queensland Fisheries (QFISH / Open Data).",
+      "Catch weights summed; non-additive effort metrics omitted; Five Boat Rule applies to real exports."
+    )
+  ) +
+  theme_qld_briefing()
+
+print(p_qfish)
+
+dir.create(here("output"), showWarnings = FALSE, recursive = TRUE)
+ggsave(
+  filename = here("output", "qfish_catch_timeseries.png"),
+  plot     = p_qfish,
+  width    = 10,
+  height   = 5.8,
+  dpi      = 300
+)
+```
+
