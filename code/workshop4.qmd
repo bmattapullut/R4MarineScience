@@ -1,0 +1,174 @@
+---
+title: "Module 2 Workshop 4"
+author: "Brihatee Mattapullut"
+date: 05/12/2026 # Automatically uses today's date
+date-format: "DD/MM/YYYY"             # British/Australian date format
+
+# Output Config
+format: 
+  # HTML Output
+  html:
+    theme: cosmo          # Modern Bootstrap theme with clean typography
+    highlight-style: a11y # High-contrast syntax highlighting for code
+    toc: true             # Includes a Table of Contents
+    toc-depth: 3          # Captures down to sub-subsections (e.g., 3.1.1)
+    toc-location: left    # Pins TOC to left sidebar so it doesn't block main page
+    toc-title: "Contents" # Custom title for the TOC sidebar
+    number-sections: true # Numbers sections automatically (e.g., 1, 1.1, 2)
+    code-fold: true       # Collapses code blocks by default under a dropdown
+    code-summary: "Show code" # Label text on collapsed code blocks
+    code-tools: true      # Adds global code menu (Show/Hide All Code) at top right
+    code-copy: true       # Adds a one-click copy button to code blocks
+    embed-resources: true # Bundles images/CSS into a single stand-alone HTML file
+    df-print: paged       # Formats data frames into interactive paged tables
+    fig-height: 5         # Default plot height in inches
+    fig-width: 8          # Default plot width in inches
+    #fig-responsive: true # Scales figures smoothly across screen sizes
+    smooth-scroll: true   # Enables smooth scrolling when clicking TOC links
+---
+
+
+```{r}
+#load into R library
+library(tidyverse)
+library(sf) # simple features
+library (terra) # for raster
+library(tmap) # Thematic maps are geographical maps in which spatial data distributions are visualized
+
+```
+
+
+# Loading packages and data
+```{r}
+#load the copepod data into R studio
+dat <- readr::read_csv(
+  here::here("data", "data-for-course", "copepods_raw.csv")
+)
+```
+
+# Checking coordinates
+
+```{r}
+ggplot(dat) + 
+  aes(x = longitude, y = latitude, color = richness_raw) +
+  geom_point()
+```
+
+
+# Checking for other patterns
+
+```{r}
+ggplot(dat, aes(x = latitude, y = richness_raw)) + 
+  stat_smooth() + 
+  geom_point()
+```
+
+# Converting to spatial data
+
+```{r}
+sdat <- st_as_sf(
+  dat,
+  coords = c("longitude", "latitude"),
+  crs = 4326
+)
+
+crs4326 <- st_crs(4326)
+crs4326 # look at the whole CRS
+```
+
+
+# The coordinate reference system (CRS) 
+It is a set of parameters that define how spatial data is projected onto a flat surface. The CRS specifies the coordinate system, projection method, and datum used to represent the Earth's surface in a two-dimensional space. It is essential for accurately mapping and analyzing spatial data, as it ensures that geographic features are correctly aligned and measured.
+
+```{r}
+crs4326$Name # pull out just the name of the crs
+
+```
+
+CHecking how the CRS is defined in WKT 
+
+```{r}
+crs4326$wkt
+```
+
+
+```{r}
+# Check the corrected label.
+sf::st_crs(sdat)
+```
+
+# Feature collection
+
+```{r}
+sdat
+```
+
+# Cartography
+
+```{r}
+plot(sdat["richness_raw"])
+```
+
+# Using Thematic maps for visualisation
+
+```{r}
+# using tmap
+tm_shape(sdat) +
+  tm_dots(col = "richness_raw")
+```
+
+# Mapping Spatial polygons as layers
+##Loading shapefiles
+```{r}
+aus <- sf::st_read(
+  here::here(
+    "data", "data-for-course",
+    "spatial-data", "Aussie", "Aussie.shp"
+  )
+)
+```
+
+
+```{r}
+shelf <- sf::st_read(
+  here::here(
+    "data", "data-for-course",
+    "spatial-data", "aus_shelf", "aus_shelf.shp"
+  )
+)
+```
+
+
+```{r}
+aus
+```
+
+
+##Mapping polygons
+
+```{r}
+tm_shape(shelf) + 
+  tm_polygons()
+```
+
+
+```{r}
+tm1 <- tm_shape(shelf, bbox = sdat) +
+  tm_polygons() +
+  tm_shape(aus) +
+  tm_polygons() +
+  tm_shape(sdat) +
+  tm_dots()
+
+tm1
+```
+
+## Saving the map
+
+```{r}
+tmap_save(tm1, filename = "Richness-map.png", 
+          width = 600, height = 600)
+```
+
+
+
